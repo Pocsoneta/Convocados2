@@ -1,7 +1,9 @@
 /* =========================================================
    buscar.js — lógica de esta pantalla (solo front)
 
-   - Buscador por nombre de cancha o localidad.
+   - Buscador por nombre de cancha: el texto filtra los partidos
+     de la lista y también las canchas del mapa, así una cancha
+     sin partido se ve igual.
    - Filtros: fecha (rango en el calendario) y zona.
    - La lista y el mapa muestran los mismos resultados, en
      el mismo orden (fecha más próxima primero).
@@ -46,7 +48,10 @@
     resultados: [],
     buscado: false,                  // el aviso de "sin resultados" aparece recién tras una búsqueda
     pedido: 0,                       // evita que una respuesta lenta pise a una más nueva
-    donde: { ...MapaBase.CENTRO }    // punto desde el que se mide la distancia
+    donde: { ...MapaBase.CENTRO },   // punto desde el que se mide la distancia
+    radio: 0,                        // radio del "Buscar en esta zona" (0 = sin límite)
+    canchasFiltradas: false,         // true si el mapa muestra solo las del texto
+    canchasBuscadas: []             // canchas que coinciden con el último texto
   };
 
   /* ---------- Elementos ---------- */
@@ -291,6 +296,15 @@
 
     if (resultados.length) {
       el.lista.replaceChildren(...resultados.map(filaResultado));
+    } else if (estado.buscado && estado.canchasBuscadas.length) {
+      // El texto sí encontró canchas, pero ninguna tiene partido en
+      // este rango: avisa y deja las canchas marcadas en el mapa.
+      el.lista.replaceChildren(
+        bloqueVacio(
+          "Encontramos canchas, pero sin partidos",
+          "Las canchas que coinciden con tu búsqueda están marcadas en el mapa. Probá con otra fecha o quitá algún filtro."
+        )
+      );
     } else if (estado.buscado) {
       el.lista.replaceChildren(
         bloqueVacio(
@@ -325,22 +339,53 @@
     if (porUsuario) estado.buscado = true;
     const pedido = ++estado.pedido;
     el.lista.setAttribute("aria-busy", "true");
+    const texto = estado.texto.trim();
 
     try {
-      const resultados = await obtenerPartidos({
-        texto: estado.texto,
-        desde: estado.desde,
-        hasta: estado.desde ? estado.hasta || estado.desde : null,
-        zona: estado.zona,
-        modalidad: estado.modalidad
-      });
+      // Con texto, los partidos y las canchas se piden juntos: el
+      // mapa no depende de que la cancha tenga partido. Si falla el
+      // pedido de canchas, la búsqueda sigue con los partidos.
+      const [resultados, canchas] = await Promise.all([
+        obtenerPartidos({
+          texto: estado.texto,
+          desde: estado.desde,
+          hasta: estado.desde ? estado.hasta || estado.desde : null,
+          zona: estado.zona,
+          modalidad: estado.modalidad
+        }),
+        texto
+          ? pedirCanchas({ radio: estado.radio, texto }).catch(() => null)
+          : null
+      ]);
       if (pedido !== estado.pedido) return;
 
       // Orden: fecha más próxima primero. La lista y el mapa comparten este orden.
       estado.resultados = [...resultados].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+
+      if (texto) {
+        if (canchas) {
+          MapaZona.canchas(canchas);
+          estado.canchasBuscadas = canchas;
+          estado.canchasFiltradas = true;
+          // El mapa se acerca a lo que se buscó: una cancha sin
+          // partido se ve aunque esté lejos del punto de partida.
+          MapaZona.enfocar(canchas);
+        }
+      } else {
+        estado.canchasBuscadas = [];
+        // Se limpió el texto: vuelven todas las canchas del área.
+        if (estado.canchasFiltradas) {
+          estado.canchasFiltradas = false;
+          cargarCanchas(estado.radio);
+        }
+      }
+
       renderResultados();
     } catch {
-      if (pedido === estado.pedido) renderError();
+      if (pedido === estado.pedido) {
+        estado.canchasBuscadas = [];
+        renderError();
+      }
     } finally {
       if (pedido === estado.pedido) el.lista.setAttribute("aria-busy", "false");
     }
@@ -369,7 +414,10 @@
   el.btnZonaMapa.addEventListener("click", () => {
     const z = MapaZona.zona();
     estado.donde = { lat: z.lat, lng: z.lng };
-    cargarCanchas(z.radio);
+    estado.radio = z.radio;
+    // Con texto, las canchas las pide ejecutar() (juntas con los
+    // partidos); sin texto hay que pedirlas acá.
+    if (!estado.texto.trim()) cargarCanchas(z.radio);
     ejecutar();
   });
 
@@ -386,6 +434,7 @@
     estado.desde = null;
     estado.hasta = null;
     estado.modalidad = "";
+    estado.radio = 0;
     el.texto.value = "";
     el.zona.value = "";
     window.history.replaceState(null, "", window.location.pathname);
@@ -399,15 +448,25 @@
   renderCalendario();
   renderModalidad();
 
-  // Pide las canchas del mapa. Sin radio se piden todas (las que
-  // no tienen coordenadas no se dibujan); con radio, solo las que
-  // entran en el área visible.
-  async function cargarCanchas(radio = 0) {
+  /* ---------- Canchas del mapa (GET /api/canchas) ---------- */
+  // Pide las canchas. Sin radio se piden todas (las que no tienen
+  // coordenadas no se dibujan); con radio, solo las que entran en el
+  // área visible. `texto` filtra por nombre, igual que en la lista,
+  // para que el buscador muestre la cancha aunque no tenga partido.
+  async function pedirCanchas({ radio = 0, texto = "" } = {}) {
     const { lat, lng } = estado.donde;
     const q = new URLSearchParams({ lat: String(lat), lng: String(lng) });
     if (radio > 0) q.set("radio", radio.toFixed(1));
+    if (texto.trim()) q.set("q", texto.trim());
+    return API.get(`/api/canchas?${q.toString()}`);
+  }
+
+  // Por defecto pide lo mismo que se está viendo: el área del mapa y
+  // el texto que escribió el usuario (vacío = todas las canchas).
+  async function cargarCanchas(radio = estado.radio, texto = estado.texto) {
     try {
-      MapaZona.canchas(await API.get(`/api/canchas?${q.toString()}`));
+      MapaZona.canchas(await pedirCanchas({ radio, texto }));
+      estado.canchasFiltradas = Boolean(texto.trim());
     } catch {
       /* sin canchas el mapa sigue mostrando los partidos */
     }
@@ -454,7 +513,8 @@
       // El botón "mi ubicación" recentra el mapa y recalcula distancias.
       alUbicar: (p) => {
         estado.donde = { lat: p.lat, lng: p.lng };
-        cargarCanchas();
+        estado.radio = 0; // vuelve a pedir todo lo que se ve desde ahí
+        cargarCanchas(0);
         ejecutar(false);
       }
     });

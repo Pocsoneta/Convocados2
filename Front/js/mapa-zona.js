@@ -12,6 +12,7 @@
      })
      MapaZona.canchas(lista)     // GET /api/canchas (una vez por pantalla)
      MapaZona.mostrar(partidos)  // GET /api/partidos (en cada búsqueda)
+     MapaZona.enfocar(canchas)   // acerca el mapa a lo que se buscó
      MapaZona.resaltar(id|null)
      MapaZona.ubicacion()        // Promise con el punto de partida
 
@@ -142,6 +143,24 @@ const MapaZona = (() => {
   function mostrar(partidos) {
     datos.partidos = Array.isArray(partidos) ? partidos : [];
     pintar();
+  }
+
+  // Acerca el mapa a las canchas recibidas. Lo usa la búsqueda por
+  // texto: una cancha que no tiene partido se muestra igual, aunque
+  // haya que mover el mapa para llegar hasta ella.
+  function enfocar(lista) {
+    if (!mapa || !Array.isArray(lista)) return;
+
+    const puntos = lista
+      .filter((c) => ubicable(c.lat, c.lng))
+      .map((c) => [c.lat, c.lng]);
+    if (!puntos.length) return;
+
+    if (puntos.length === 1) {
+      mapa.setView(puntos[0], Math.max(mapa.getZoom(), 15));
+    } else {
+      mapa.fitBounds(L.latLngBounds(puntos), { padding: [40, 40], maxZoom: 15 });
+    }
   }
 
   function ubicacion() {
@@ -368,5 +387,5 @@ const MapaZona = (() => {
     });
   }
 
-  return { iniciar, canchas, mostrar, resaltar, ubicacion, zona };
+  return { iniciar, canchas, mostrar, enfocar, resaltar, ubicacion, zona };
 })();

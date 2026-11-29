@@ -4,7 +4,6 @@
 
 .perfil {
   /* El panel propio de esta pantalla sigue la paleta activa. */
-  --aside:        var(--aside-2);
   --card:         var(--card-2);
   --sel-bg:       #072a1c;
   --error:        #ff6b70;
@@ -17,6 +16,8 @@
 
 /* ---------- Barra lateral ---------- */
 .perfil__aside {
+  --aside: var(--aside-2);
+
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -67,6 +68,16 @@
   line-height: 1.45;
   color: var(--text-muted);
 }
+
+/* ---------- Modo edición: entra la barra lateral del menú ---------- */
+/* Con la ficha completa la pantalla se ve como el resto de las pantallas
+   internas; el panel de progreso (paso 2 del registro) queda solo para
+   cuando todavía no hay perfil. */
+.perfil .sidebar { display: none; }
+
+.perfil.is-edicion { grid-template-columns: 240px minmax(0, 1fr); }
+.perfil.is-edicion .sidebar { display: flex; }
+.perfil.is-edicion .perfil__aside { display: none; }
 
 /* ---------- Contenido ---------- */
 .perfil__main {
@@ -305,6 +316,11 @@
 
   .perfil__main { padding: 28px 24px 40px; }
   .perfil__title { font-size: 26px; }
+
+  /* Modo edición: la barra del menú pasa a barra superior fija (sidebar.css)
+     y el contenido baja debajo de ella */
+  .perfil.is-edicion { grid-template-columns: 1fr; }
+  .perfil.is-edicion .perfil__main { padding-top: 92px; }
 }
 
 @media (max-width: 640px) {

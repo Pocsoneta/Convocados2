@@ -30,3 +30,12 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+docs/01-explicacion-del-codigo.txt
+docs/02-instalacion-windows-y-linux.txt
+docs/03-como-crear-y-conectar-una-api.txt
+docs/04-listado-de-apis.txt
+docs/05-como-cambiar-el-estilo.txt
+docs/06-informe-de-testing.txt
+docs/07-explicacion-del-mapa.txt
+

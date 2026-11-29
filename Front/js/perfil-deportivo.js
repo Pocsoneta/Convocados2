@@ -25,6 +25,11 @@
   // "editar perfil" y al guardar se queda acá con un aviso de éxito.
   let esEdicion = false;
 
+  // Si la ficha ya está completa se entra en modo edición, con la misma
+  // barra lateral que el resto de las pantallas internas. Recién llegando
+  // del registro (sin perfil todavía) queda el panel de progreso.
+  if (sesion.perfilCompleto || sesion.localidad) modoEdicion();
+
   /* ---------- Foto de perfil ---------- */
   const btnFoto = $("btn-foto");
   const inputFoto = $("input-foto");
@@ -163,7 +168,10 @@
 
   /* ---------- Ficha completada: la pantalla pasa a modo edición ---------- */
   function modoEdicion() {
+    if (esEdicion) return;
     esEdicion = true;
+    // La barra lateral del menú reemplaza al panel de progreso del registro
+    $("layout-perfil").classList.add("is-edicion");
     $("steps-eyebrow").textContent = "Mi perfil";
     $("steps-title").textContent = "Editá tu perfil";
     $("steps-text").textContent =

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 /* =========================================================
@@ -22,6 +23,9 @@ import (
      lat, lng  punto de partida (si no vienen, CABA, igual que
                usa GET /api/partidos)
      radio     distancia máxima en km (opcional; 0 = sin límite)
+     q         texto libre: se queda con las canchas cuyo nombre,
+               complejo, dirección, barrio o ciudad lo contienen
+               (lo usa el buscador de la pantalla Buscar)
      limit     cuántas devolver (por defecto 200, tope 1000)
    ========================================================= */
 
@@ -64,11 +68,30 @@ SELECT COALESCE(ca.id_cancha, -c.id_complejo), c.id_complejo, ca.numero_cancha,
    AND c.lng BETWEEN -180 AND 180
    AND NOT (c.lat = 0 AND c.lng = 0)`
 
+// armaCanchasQuery agrega el filtro por texto (q) a la consulta base.
+// Devuelve la consulta sin tocar cuando no hay texto. Se busca en la
+// cancha y en su complejo, así una cancha sin partidos también sale
+// en el mapa de la pantalla Buscar.
+func armaCanchasQuery(texto string) (string, []any) {
+	texto = strings.TrimSpace(texto)
+	if texto == "" {
+		return sqlCanchasMapa, nil
+	}
+	consulta := sqlCanchasMapa + ` AND (LOWER(COALESCE(ca.nombre, '')) LIKE ?
+		       OR LOWER(c.nombre) LIKE ?
+		       OR LOWER(c.direccion) LIKE ?
+		       OR LOWER(COALESCE(c.barrio, '')) LIKE ?
+		       OR LOWER(COALESCE(c.ciudad, '')) LIKE ?)`
+	patron := "%" + texto + "%"
+	return consulta, []any{patron, patron, patron, patron, patron}
+}
+
 func (s *Server) listarCanchas(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	lat := porDefectoFloat(q.Get("lat"), LatPorDefecto)
 	lng := porDefectoFloat(q.Get("lng"), LngPorDefecto)
 	radio, _ := strconv.ParseFloat(q.Get("radio"), 64)
+	texto := strings.TrimSpace(q.Get("q"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	if limit <= 0 {
 		limit = 200
@@ -77,7 +100,10 @@ func (s *Server) listarCanchas(w http.ResponseWriter, r *http.Request) {
 		limit = 1000
 	}
 
-	filas, err := s.DB.Query(sqlCanchasMapa)
+	// q: filtro por texto (ver armaCanchasQuery).
+	consulta, args := armaCanchasQuery(texto)
+
+	filas, err := s.DB.Query(consulta, args...)
 	if err != nil {
 		respondeErrJSON(w, err)
 		return
