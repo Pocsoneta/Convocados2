@@ -99,6 +99,9 @@ func (s *Server) Router() http.Handler {
 	protegido.HandleFunc("DELETE /api/equipos/{id}/integrantes/{usuario}", s.quitarIntegrante)
 	protegido.HandleFunc("GET /api/equipos/{id}/invitaciones", s.invitacionesEquipo)
 	protegido.HandleFunc("DELETE /api/equipos/{id}/invitaciones/{usuario}", s.cancelarInvitacion)
+	protegido.HandleFunc("POST /api/equipos/{id}/solicitudes", s.pedirUnirse)
+	protegido.HandleFunc("DELETE /api/equipos/{id}/solicitudes", s.cancelarSolicitud)
+	protegido.HandleFunc("POST /api/equipos/{id}/solicitudes/{usuario}/aceptar", s.aceptarSolicitudEquipo)
 	protegido.HandleFunc("POST /api/equipos/{id}/link", s.generarLink)
 	protegido.HandleFunc("DELETE /api/equipos/{id}/link", s.revocarLink)
 

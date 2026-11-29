@@ -234,6 +234,13 @@ func (s *Server) detalleEquipo(w http.ResponseWriter, r *http.Request) {
 	soyIntegrante := s.soyIntegrante(id, claims.Sub)
 	puedeAdministrar := soyIntegrante && s.soyDueno(id, claims.Sub)
 
+	// Si no soy integrante, ¿tengo algo en cola con este equipo?
+	// (una solicitud mía, o una invitación de ellos)
+	solicitudPendiente, invitacionPendiente := false, false
+	if !soyIntegrante {
+		solicitudPendiente, invitacionPendiente = s.estadoDePedido(id, claims.Sub)
+	}
+
 	// Las invitaciones pendientes y el link son del dueño del equipo:
 	// al resto de los integrantes no los interesan ni los competen.
 	invitaciones := []invitacionJugador{}
@@ -250,14 +257,16 @@ func (s *Server) detalleEquipo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	JSON(w, http.StatusOK, map[string]any{
-		"id":               id,
-		"nombre":           nombre,
-		"esMio":            soyIntegrante,
-		"puedeAdministrar": puedeAdministrar,
-		"integrantes":      integrantes,
-		"invitaciones":     invitaciones,
-		"link":             link,
-		"linkUrl":          urlLink,
+		"id":                  id,
+		"nombre":              nombre,
+		"esMio":               soyIntegrante,
+		"puedeAdministrar":    puedeAdministrar,
+		"solicitudPendiente":  solicitudPendiente,
+		"invitacionPendiente": invitacionPendiente,
+		"integrantes":         integrantes,
+		"invitaciones":        invitaciones,
+		"link":                link,
+		"linkUrl":             urlLink,
 	})
 }
 
@@ -332,15 +341,28 @@ func (s *Server) sumarIntegrante(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Hay una fila por equipo/jugador: si ya estaba pendiente, no se
-	// manda dos veces; si se rechazó (o se fue del equipo), se reutiliza.
+	// manda dos veces; si se rechazó (o se fue del equipo), se
+	// reutiliza. Si lo que había era una solicitud del jugador
+	// pidiendo unirse, se convierte en nuestra invitación.
 	var estado string
-	err = tx.QueryRow(`SELECT estado FROM INVITACION_EQUIPO
+	var idRemitente int64
+	err = tx.QueryRow(`SELECT estado, id_invitador FROM INVITACION_EQUIPO
 	                   WHERE id_equipo = ? AND id_usuario = ? FOR UPDATE`,
-		id, req.IDUsuario).Scan(&estado)
+		id, req.IDUsuario).Scan(&estado, &idRemitente)
 	switch {
-	case err == nil && estado == "Pendiente":
+	case err == nil && estado == "Pendiente" && idRemitente != req.IDUsuario:
 		Error(w, http.StatusConflict, "Ya le enviaste una invitación a ese jugador.")
 		return
+	case err == nil && estado == "Pendiente":
+		// Era una solicitud del jugador pidiendo unirse: se
+		// convierte en nuestra invitación y él la acepta.
+		if _, err := tx.Exec(`UPDATE INVITACION_EQUIPO
+		                       SET id_invitador = ?, creado_en = NOW(), respondido_en = NULL
+		                       WHERE id_equipo = ? AND id_usuario = ?`,
+			claims.Sub, id, req.IDUsuario); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
 	case err == nil:
 		if _, err := tx.Exec(`UPDATE INVITACION_EQUIPO
 		                       SET estado = 'Pendiente', id_invitador = ?, creado_en = NOW(), respondido_en = NULL
@@ -367,15 +389,223 @@ func (s *Server) sumarIntegrante(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusCreated, map[string]any{"ok": "invitación enviada"})
 }
 
+/* ---------- Solicitudes de unión ---------- */
+
+// Sin tablas nuevas: una solicitud es una fila de INVITACION_EQUIPO
+// pendiente donde id_invitador == id_usuario, o sea, el que pide
+// unirse es el mismo que la recibe. El dueño la ve junto a las
+// invitaciones que mandó y la acepta o la rechaza.
+
+// estadoDePedido dice si tengo algo pendiente en ese equipo:
+// una solicitud mía, o una invitación que me hicieron.
+func (s *Server) estadoDePedido(idEquipo, idUsuario int64) (solicitud, invitacion bool) {
+	var nSol, nInv int
+	err := s.DB.QueryRow(`
+		SELECT
+		      (SELECT COUNT(*) FROM INVITACION_EQUIPO
+		        WHERE id_equipo = ? AND id_usuario = ? AND estado = 'Pendiente'
+		          AND id_invitador = id_usuario),
+		      (SELECT COUNT(*) FROM INVITACION_EQUIPO
+		        WHERE id_equipo = ? AND id_usuario = ? AND estado = 'Pendiente'
+		          AND id_invitador <> id_usuario)`,
+		idEquipo, idUsuario, idEquipo, idUsuario).Scan(&nSol, &nInv)
+	if err != nil {
+		return false, false
+	}
+	return nSol > 0, nInv > 0
+}
+
+// POST /api/equipos/{id}/solicitudes — pido unirme a un equipo del
+// que todavía no soy integrante. El dueño la acepta o la rechaza.
+func (s *Server) pedirUnirse(w http.ResponseWriter, r *http.Request) {
+	claims := auth.ConClaims(r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de equipo inválido.")
+		return
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	defer tx.Rollback()
+
+	var existe int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM EQUIPO WHERE id_equipo = ?", id).Scan(&existe); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if existe == 0 {
+		Error(w, http.StatusNotFound, "No encontramos ese equipo.")
+		return
+	}
+
+	var ya int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM USUARIO_EQUIPO WHERE id_equipo = ? AND id_usuario = ?",
+		id, claims.Sub).Scan(&ya); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if ya > 0 {
+		Error(w, http.StatusConflict, "Ya formas parte de ese equipo.")
+		return
+	}
+
+	// Hay una fila por equipo/jugador: si ya está pendiente, no se
+	// pide dos veces; si se rechazó (o me fui del equipo), se
+	// reutiliza la misma fila.
+	var idRemitente int64
+	var estado string
+	err = tx.QueryRow(`SELECT id_invitador, estado FROM INVITACION_EQUIPO
+	                   WHERE id_equipo = ? AND id_usuario = ? FOR UPDATE`,
+		id, claims.Sub).Scan(&idRemitente, &estado)
+	switch {
+	case err == nil && estado == "Pendiente" && idRemitente == claims.Sub:
+		Error(w, http.StatusConflict, "Ya pediste unirte a ese equipo: esperá la respuesta del dueño.")
+		return
+	case err == nil && estado == "Pendiente":
+		Error(w, http.StatusConflict, "Ese equipo ya te invitó. Aceptá la invitación desde tu lista de Invitaciones.")
+		return
+	case err == nil:
+		if _, err := tx.Exec(`UPDATE INVITACION_EQUIPO
+		                       SET estado = 'Pendiente', id_invitador = ?, creado_en = NOW(), respondido_en = NULL
+		                       WHERE id_equipo = ? AND id_usuario = ?`,
+			claims.Sub, id, claims.Sub); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
+	case err == sql.ErrNoRows:
+		if _, err := tx.Exec(`INSERT INTO INVITACION_EQUIPO (id_equipo, id_usuario, id_invitador)
+		                       VALUES (?, ?, ?)`, id, claims.Sub, claims.Sub); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
+	default:
+		respondeErrJSON(w, err)
+		return
+	}
+
+	if err := tx.Commit(); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	JSON(w, http.StatusCreated, map[string]any{"ok": "solicitud enviada"})
+}
+
+// DELETE /api/equipos/{id}/solicitudes — el que la mandó se
+// arrepiente y la saca antes de que el dueño responda.
+func (s *Server) cancelarSolicitud(w http.ResponseWriter, r *http.Request) {
+	claims := auth.ConClaims(r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de equipo inválido.")
+		return
+	}
+
+	res, err := s.DB.Exec(`DELETE FROM INVITACION_EQUIPO
+	                        WHERE id_equipo = ? AND id_usuario = ? AND id_invitador = ?
+	                          AND estado = 'Pendiente'`,
+		id, claims.Sub, claims.Sub)
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if filas, _ := res.RowsAffected(); filas == 0 {
+		Error(w, http.StatusNotFound, "No tenés ninguna solicitud pendiente para ese equipo.")
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"ok": "solicitud cancelada"})
+}
+
+// POST /api/equipos/{id}/solicitudes/{usuario}/aceptar — solo el
+// dueño: la solicitud pasa a aceptada y el jugador queda en el
+// equipo (en la misma transacción).
+func (s *Server) aceptarSolicitudEquipo(w http.ResponseWriter, r *http.Request) {
+	claims := auth.ConClaims(r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de equipo inválido.")
+		return
+	}
+	quien, err := strconv.ParseInt(r.PathValue("usuario"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de jugador inválido.")
+		return
+	}
+	if !s.soyDueno(id, claims.Sub) {
+		Error(w, http.StatusForbidden, "Solo el dueño del equipo puede aceptar solicitudes.")
+		return
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	defer tx.Rollback()
+
+	var idRemitente int64
+	var estado string
+	err = tx.QueryRow(`SELECT id_invitador, estado FROM INVITACION_EQUIPO
+	                   WHERE id_equipo = ? AND id_usuario = ? FOR UPDATE`,
+		id, quien).Scan(&idRemitente, &estado)
+	if err == sql.ErrNoRows {
+		Error(w, http.StatusNotFound, "No hay ninguna solicitud de ese jugador.")
+		return
+	}
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if estado != "Pendiente" {
+		Error(w, http.StatusConflict, "Esa solicitud ya fue respondida.")
+		return
+	}
+	if idRemitente != quien {
+		Error(w, http.StatusConflict, "Ese jugador no pidió unirse al equipo.")
+		return
+	}
+
+	var ya int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM USUARIO_EQUIPO WHERE id_equipo = ? AND id_usuario = ?",
+		id, quien).Scan(&ya); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if ya == 0 {
+		if _, err := tx.Exec("INSERT INTO USUARIO_EQUIPO (id_usuario, id_equipo) VALUES (?, ?)",
+			quien, id); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
+	}
+	if _, err := tx.Exec(`UPDATE INVITACION_EQUIPO
+	                       SET estado = 'Aceptada', respondido_en = NOW()
+	                       WHERE id_equipo = ? AND id_usuario = ?`,
+		id, quien); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"ok": "solicitud aceptada"})
+}
+
 /* ---------- Invitaciones ---------- */
 
-// invitacionJugador es una invitación que hicimos hacia un jugador.
+// invitacionJugador es una invitación que hicimos hacia un jugador,
+// o una solicitud que él nos mandó pidiendo unirse (esSolicitud).
 type invitacionJugador struct {
-	ID       int64     `json:"id"`
-	Nombre   string    `json:"nombre"`
-	Apellido string    `json:"apellido"`
-	Foto     string    `json:"foto"`
-	Creado   time.Time `json:"creadoEn"`
+	ID         int64     `json:"id"`
+	Nombre     string    `json:"nombre"`
+	Apellido   string    `json:"apellido"`
+	Foto       string    `json:"foto"`
+	Creado     time.Time `json:"creadoEn"`
+	EsSolicitud bool     `json:"esSolicitud"`
 }
 
 // invitacionEquipo es la invitación de un equipo hacia mí.
@@ -390,9 +620,12 @@ type invitacionEquipo struct {
 }
 
 // invitacionesPendientes arma las invitaciones enviadas de un equipo.
+// Como fila por equipo/jugador, una solicitud de unión entra en la
+// misma lista (esSolicitud = el que la recibe es el que la mandó).
 func (s *Server) invitacionesPendientes(idEquipo int64) ([]invitacionJugador, error) {
 	filas, err := s.DB.Query(`
-		SELECT i.id_usuario, u.nombre, u.apellido, COALESCE(u.foto, ''), i.creado_en
+		SELECT i.id_usuario, u.nombre, u.apellido, COALESCE(u.foto, ''), i.creado_en,
+		       (i.id_invitador = i.id_usuario)
 		  FROM INVITACION_EQUIPO i
 		  JOIN USUARIO u ON u.id_usuario = i.id_usuario
 		 WHERE i.id_equipo = ? AND i.estado = 'Pendiente'
@@ -405,9 +638,11 @@ func (s *Server) invitacionesPendientes(idEquipo int64) ([]invitacionJugador, er
 	lista := []invitacionJugador{}
 	for filas.Next() {
 		var inv invitacionJugador
-		if err := filas.Scan(&inv.ID, &inv.Nombre, &inv.Apellido, &inv.Foto, &inv.Creado); err != nil {
+		var esSolicitud int
+		if err := filas.Scan(&inv.ID, &inv.Nombre, &inv.Apellido, &inv.Foto, &inv.Creado, &esSolicitud); err != nil {
 			return nil, err
 		}
+		inv.EsSolicitud = esSolicitud > 0
 		lista = append(lista, inv)
 	}
 	return lista, filas.Err()
@@ -474,6 +709,8 @@ func (s *Server) cancelarInvitacion(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET /api/invitaciones — las que me llegaron y todavía no respondí.
+// Excluye las solicitudes que mandé yo (id_invitador == id_usuario):
+// esas se ven y se cancelan desde el detalle del equipo.
 func (s *Server) misInvitaciones(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ConClaims(r)
 
@@ -484,6 +721,7 @@ func (s *Server) misInvitaciones(w http.ResponseWriter, r *http.Request) {
 		  JOIN EQUIPO e ON e.id_equipo = i.id_equipo
 		  JOIN USUARIO u ON u.id_usuario = i.id_invitador
 		 WHERE i.id_usuario = ? AND i.estado = 'Pendiente'
+		   AND i.id_invitador <> i.id_usuario
 		 ORDER BY i.creado_en DESC`, claims.Sub)
 	if err != nil {
 		respondeErrJSON(w, err)

@@ -16,7 +16,9 @@ import (
      POST   /api/equipos/{id}/link      genera o regenera (dueño)
      DELETE /api/equipos/{id}/link      lo revoca (dueño)
      GET    /api/invitacion/{token}     público: qué equipo es
-     POST   /api/invitacion/{token}     público: me sumo como invitado
+     POST   /api/invitacion/{token}     público: me sumo (con la cuenta
+                                        propia si hay sesión, o como
+                                        invitado si no)
 
    Quien entra por link queda como "invitado": tiene fila en
    USUARIO con es_invitado = 1, sin contraseña, así que no puede
@@ -207,12 +209,9 @@ func (s *Server) unirsePorLink(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Nombre = strings.TrimSpace(req.Nombre)
 	req.Apellido = strings.TrimSpace(req.Apellido)
-	if req.Nombre == "" {
-		Error(w, http.StatusBadRequest, "Poné tu nombre para unirte al equipo.")
-		return
-	}
 
 	// Con sesión: se suma con su propia cuenta (no crea invitado).
+	// Acá no hace falta el nombre: lo tiene la cuenta.
 	if claims := auth.ConClaims(r); claims != nil {
 		if s.soyIntegrante(l.IDEquipo, claims.Sub) {
 			JSON(w, http.StatusOK, map[string]any{"ok": "ya formas parte del equipo", "equipo": l.Equipo})
@@ -224,6 +223,12 @@ func (s *Server) unirsePorLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		JSON(w, http.StatusOK, map[string]any{"ok": "te sumaste al equipo", "equipo": l.Equipo})
+		return
+	}
+
+	// Sin sesión: hace falta un nombre para el usuario "invitado".
+	if req.Nombre == "" {
+		Error(w, http.StatusBadRequest, "Poné tu nombre para unirte al equipo.")
 		return
 	}
 
