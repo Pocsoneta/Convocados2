@@ -84,6 +84,11 @@ pantalla de advertencia: hay que hacer clic en **Visit Site**.
   **nombre y apellido** (usan `PUT /api/cuenta`). Se quitó el selector de
   **nivel**. Si la ficha ya estaba completa, la pantalla pasa a modo edición:
   otros títulos, botón "Guardar cambios" y aviso de éxito sin redirigir.
+- `buscar.html` / `js/buscar.js`: la barra de búsqueda **busca mientras se
+  escribe** (misma espera que el campo Zona) y el título de los resultados
+  refleja lo encontrado (`Resultados para "…" (n)` / `Sin resultados para
+  "…"`). Se quitó el cartel **"Ordenar: Más cercanos"**, que era texto suelto
+  sin acción.
 - `js/core.js`: nueva ruta `equipos` en `APP.rutas`.
 - `inicio.html`, `buscar.html`, `mis-partidos.html`: nuevo enlace **Equipo** en
   la barra lateral.

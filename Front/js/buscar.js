@@ -3,7 +3,8 @@
 
    - Buscador por nombre de cancha: el texto filtra los partidos
      de la lista y también las canchas del mapa, así una cancha
-     sin partido se ve igual.
+     sin partido se ve igual. Busca mientras se escribe (y también
+     con el botón "Buscar"), y el título dice lo que se encontró.
    - Filtros: fecha (rango en el calendario) y zona.
    - La lista y el mapa muestran los mismos resultados, en
      el mismo orden (fecha más próxima primero).
@@ -288,10 +289,26 @@
     setTimeout(() => fila.classList.remove("is-selected"), 1400);
   }
 
+  // El título dice lo que pasó de verdad: si no hay nada, no dice
+  // "encontrados", y si hay un texto en la barra lo muestra, así se
+  // ve para qué se buscó.
+  function pintarTitulo(cantidad) {
+    const texto = estado.texto.trim();
+    if (cantidad > 0) {
+      el.titulo.textContent = texto
+        ? `Resultados para "${texto}" (${cantidad})`
+        : `Resultados encontrados (${cantidad})`;
+    } else {
+      el.titulo.textContent = texto
+        ? `Sin resultados para "${texto}"`
+        : "Sin resultados";
+    }
+  }
+
   function renderResultados() {
     const { resultados } = estado;
 
-    el.titulo.textContent = `Resultados encontrados (${resultados.length})`;
+    pintarTitulo(resultados.length);
     el.mapaZona.textContent = estado.zona.trim() || "Todas las zonas";
 
     if (resultados.length) {
@@ -321,7 +338,7 @@
 
   function renderError() {
     estado.resultados = [];
-    el.titulo.textContent = "Resultados encontrados (0)";
+    el.titulo.textContent = "No pudimos cargar los resultados";
     el.lista.replaceChildren(
       bloqueVacio("No pudimos cargar los partidos", "Revisá tu conexión e intentá buscar de nuevo.")
     );
@@ -370,6 +387,11 @@
           // El mapa se acerca a lo que se buscó: una cancha sin
           // partido se ve aunque esté lejos del punto de partida.
           MapaZona.enfocar(canchas);
+        } else {
+          // Falló el pedido de canchas: no se puede afirmar que se
+          // encontró ninguna, así que no se queda con la búsqueda
+          // anterior.
+          estado.canchasBuscadas = [];
         }
       } else {
         estado.canchasBuscadas = [];
@@ -392,10 +414,28 @@
   }
 
   /* ---------- Eventos ---------- */
+  // Espera compartida por el texto de la barra: busca cuando deja de
+  // escribir, igual que ya hace el campo Zona.
+  let esperaTexto;
+
   el.form.addEventListener("submit", (e) => {
     e.preventDefault();
+    clearTimeout(esperaTexto);
     estado.texto = el.texto.value.trim();
     ejecutar();
+  });
+
+  // El texto busca mientras se escribe: si no, la pantalla sigue
+  // mostrando los resultados de antes y parece que "encontró" lo que
+  // sea que se esté tipeando.
+  el.texto.addEventListener("input", () => {
+    clearTimeout(esperaTexto);
+    esperaTexto = setTimeout(() => {
+      const texto = el.texto.value.trim();
+      if (texto === estado.texto) return;
+      estado.texto = texto;
+      ejecutar();
+    }, 350);
   });
 
   // La zona filtra mientras se escribe, con una pequeña espera

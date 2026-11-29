@@ -46,6 +46,11 @@ Front/
   invitado con nombre y apellido.
 
 **Pantallas modificadas**
+- `buscar.html`, `js/buscar.js`: la barra de búsqueda **busca mientras se
+  escribe** (misma espera que el campo Zona), así los resultados nunca son
+  los de otro texto; el título dice lo que pasó de verdad (`Resultados para
+  "…" (n)` o `Sin resultados para "…"`); se quitó el cartel **"Ordenar: Más
+  cercanos"**, que era texto suelto sin ninguna acción.
 - `perfil-deportivo.html`, `js/perfil-deportivo.js`,
   `css/perfil-deportivo.css`: se editan **nombre y apellido** además de
   localidad y foto; se quitó el selector de **nivel**. Si la ficha ya estaba

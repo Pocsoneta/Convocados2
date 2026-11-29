@@ -31,6 +31,9 @@ Thumbs.db
 *.swp
 *~
 
+# Artefactos de las pruebas con navegador (Playwright MCP)
+.playwright-mcp/
+
 docs/01-explicacion-del-codigo.txt
 docs/02-instalacion-windows-y-linux.txt
 docs/03-como-crear-y-conectar-una-api.txt
