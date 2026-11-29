@@ -326,7 +326,7 @@
       el.lista.replaceChildren(
         bloqueVacio(
           "No encontramos partidos",
-          "Probá con otra fecha o zona, o quitá algún filtro para ver más resultados."
+          "Probá con otra fecha o zona para ver más resultados."
         )
       );
     } else {
