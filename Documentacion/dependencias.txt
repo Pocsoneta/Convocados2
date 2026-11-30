@@ -1,0 +1,176 @@
+===============================================================================
+ CONVOCADOS - DEPENDENCIAS DEL SISTEMA
+ Que hace falta para que la aplicacion funcione (entorno local, Linux o Windows)
+===============================================================================
+
+Este documento lista TODO lo necesario para instalar, ejecutar, probar y
+publicar Convocados. El frontend es HTML/CSS/JS plano: NO hay paso de build.
+
+
+-------------------------------------------------------------------------------
+ 1. DEPENDENCIAS PARA EJECUTAR (obligatorias)
+-------------------------------------------------------------------------------
+
+  [ Go ]                 version 1.27.3 o superior.
+                         Es el lenguaje del backend (API + servidor del front).
+                         El archivo backend-go/go.mod declara "go 1.27.3".
+                         Descarga: https://go.dev/dl/
+
+  [ MySQL Server ]       version 8.x, o MariaDB 10 o superior.
+                         Base de datos relacional donde vive toda la informacion.
+                         Se puede instalar MySQL Installer / paquete del sistema
+                         o usar XAMPP (modulo MySQL).
+
+  [ Git ]                Para clonar el repositorio.
+                         (Solo hace falta clonar; una vez bajado el codigo, no
+                          es necesario para ejecutar la app.)
+                         Repositorio: https://github.com/Pocsoneta/Convocados2.git
+
+  [ Navegador web ]      Cualquier navegador moderno (Chrome, Edge, Firefox,
+                         Brave). El front no requiere extensiones ni plugins.
+
+  Sistema operativo: Linux o Windows.
+
+
+-------------------------------------------------------------------------------
+ 2. DEPENDENCIAS DEL BACKEND (modulo Go)
+-------------------------------------------------------------------------------
+
+  Se declaran en backend-go/go.mod y Go las descarga solo con compilar o con
+  "go mod download". No se instalan a mano.
+
+    github.com/go-sql-driver/mysql   v1.10.1    Driver de conexion a MySQL.
+    golang.org/x/crypto              v0.58.0     Hash de contrasenas (bcrypt).
+    filippo.io/edwards25519          v1.2.0      Dependencia indirecta del driver.
+
+  Todo lo demas (servidor HTTP, JSON, JWT) usa solo la biblioteca estandar de Go.
+  Requiere conexion a internet la primera vez para bajar los modulos (o usar
+  una carpeta vendor/ con "go mod vendor" si el equipo no tiene internet).
+
+
+-------------------------------------------------------------------------------
+ 3. DEPENDENCIAS DEL FRONTEND
+-------------------------------------------------------------------------------
+
+  El front NO necesita Node.js, npm, bundlers ni compilacion: son archivos
+  HTML, CSS y JS que el navegador lee tal cual.
+
+  Recursos que se bajan por internet en tiempo de ejecucion (CDN):
+
+    [ Google Fonts ]   Tipografias Inter, Outfit, Archivo y Plus Jakarta Sans.
+                       Se cargan desde fonts.googleapis.com.
+
+    [ Leaflet ]        v1.9.4  (mapas interactivos) - desde unpkg.com.
+    [ Leaflet.marker-  v1.5.3  (agrupa marcadores) - desde unpkg.com.
+      cluster ]
+    [ OpenStreetMap ]  Teselas (imagenes) del mapa y su servicio de geocodifi-
+                       cacion (Nominatim). No requiere clave.
+
+  Nota: si no hay internet, la app funciona igual; solo el mapa y las
+  tipografias personalizadas no se veran.
+
+
+-------------------------------------------------------------------------------
+ 4. DEPENDENCIAS OPCIONALES
+-------------------------------------------------------------------------------
+
+  [ Google Maps / Places ]  Opcional. Si se define MAPS_API_KEY en .env, el
+                            formulario de Crear partido usa autocompletado de
+                            direcciones de Google en lugar de OpenStreetMap.
+
+  [ ngrok o cloudflared ]   Opcional. Para publicar la app en internet mientras
+                            la PC esta encendida (script backend-go/tunel.sh).
+                            ngrok admite dominio estatico (NGROK_DOMAIN).
+
+  [ OpenSSL ]               Opcional. Sirve para generar un JWT_SECRET aleatorio:
+                                 openssl rand -base64 32
+
+
+-------------------------------------------------------------------------------
+ 5. HERRAMIENTAS DE DESARROLLO Y PRUEBAS
+-------------------------------------------------------------------------------
+
+  Vienen incluidas con Go (no se instalan aparte):
+
+    go build ./...          Compila el backend.
+    go run ./cmd/server     Levanta la API sin compilar a un binario aparte.
+    go test ./...           Suite de pruebas unitarias y de integracion (34).
+    go vet ./...            Analisis estatico.
+    gofmt -l .              Verifica el formato del codigo.
+
+  Pruebas manuales: cualquier navegador. No hace falta instalar Playwright ni
+  Selenium para usar la aplicacion.
+
+
+-------------------------------------------------------------------------------
+ 6. PUERTOS Y RED
+-------------------------------------------------------------------------------
+
+    3306/TCP   MySQL (por defecto). Mantener accesible solo en local/interno.
+    8080/TCP   Aplicacion (API + front). Configurable con HTTP_ADDR.
+    (El tunel, si se usa, publica el 8080 hacia internet.)
+
+
+-------------------------------------------------------------------------------
+ 7. INSTALACION RAPIDA POR SISTEMA
+-------------------------------------------------------------------------------
+
+  Debian / Ubuntu:
+      sudo apt update
+      sudo apt install -y golang-go git mysql-server
+
+  Fedora / RHEL:
+      sudo dnf install -y golang git mysql-server
+
+  Arch:
+      sudo pacman -S go git mysql
+
+  Windows:
+      - Go: instalador de https://go.dev/dl/ (valores por defecto).
+      - Git: Git for Windows.
+      - MySQL: MySQL Installer o XAMPP.
+
+
+-------------------------------------------------------------------------------
+ 8. LO QUE **NO** HACE FALTA (para evitar instalaciones de mas)
+-------------------------------------------------------------------------------
+
+    x  Node.js ni npm             (el front no se compila)
+    x  PHP, Python, Ruby          (el backend es Go)
+    x  Apache, Nginx              (el propio backend sirve el front)
+    x  Docker / contenedores      (se corre directo con iniciar.sh)
+    x  Bundlers, transpiladores, frameworks JS
+
+
+-------------------------------------------------------------------------------
+ 9. VARIABLES DE ENTORNO REQUERIDAS (archivo backend-go/.env)
+-------------------------------------------------------------------------------
+
+  Completar como minimo:
+
+    DB_PASS=...            Contrasena de MySQL.
+    JWT_SECRET=...         Secreto largo y aleatorio para firmar la sesion.
+
+  Con valores por defecto alcanza para lo demas:
+
+    DB_HOST=127.0.0.1   DB_PORT=3306   DB_USER=root   DB_NAME=Convocados
+    HTTP_ADDR=:8080      JWT_EXPIRA_HORAS=24
+    FRONT_DIR=../Front   MIGRATIONS_DIR=migrations   AUTO_MIGRATE=true
+
+  Opcionales: MAPS_API_KEY, PUBLIC_URL, NGROK_DOMAIN, ALLOW_ORIGIN.
+
+  Ver backend-go/.env.example para el detalle de cada una.
+
+
+-------------------------------------------------------------------------------
+ 10. RESUMEN EN UNA LINEA
+-------------------------------------------------------------------------------
+
+  Con Go 1.27.3+ y MySQL 8+, clonar el repo, copiar .env.example a .env,
+  completar DB_PASS y JWT_SECRET, y correr ./iniciar.sh. No hace falta nada
+  mas para tener la aplicacion funcionando en http://localhost:8080
+
+
+===============================================================================
+ FIN DEL DOCUMENTO
+===============================================================================
