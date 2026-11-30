@@ -154,6 +154,54 @@
   outline-offset: 3px;
 }
 
+/* ---------- Integrantes del equipo: quiénes van ---------- */
+.equipo-lista {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .02);
+}
+.equipo-lista__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.equipo-lista__resumen {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--neon);
+}
+.equipo-lista__items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.equipo-lista__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.equipo-lista__item:hover { background: var(--chip); }
+.equipo-lista__item input { accent-color: var(--neon); width: 16px; height: 16px; }
+.equipo-lista__item.es-yo { cursor: default; opacity: .85; }
+.equipo-lista__item.es-yo:hover { background: transparent; }
+.equipo-lista__nombre { font-size: 13.5px; }
+.equipo-lista__tag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
 /* ---------- Contador de jugadores ---------- */
 .stepper {
   display: flex;

@@ -600,12 +600,12 @@ func (s *Server) aceptarSolicitudEquipo(w http.ResponseWriter, r *http.Request) 
 // invitacionJugador es una invitación que hicimos hacia un jugador,
 // o una solicitud que él nos mandó pidiendo unirse (esSolicitud).
 type invitacionJugador struct {
-	ID         int64     `json:"id"`
-	Nombre     string    `json:"nombre"`
-	Apellido   string    `json:"apellido"`
-	Foto       string    `json:"foto"`
-	Creado     time.Time `json:"creadoEn"`
-	EsSolicitud bool     `json:"esSolicitud"`
+	ID          int64     `json:"id"`
+	Nombre      string    `json:"nombre"`
+	Apellido    string    `json:"apellido"`
+	Foto        string    `json:"foto"`
+	Creado      time.Time `json:"creadoEn"`
+	EsSolicitud bool      `json:"esSolicitud"`
 }
 
 // invitacionEquipo es la invitación de un equipo hacia mí.
@@ -934,4 +934,34 @@ func (s *Server) quitarIntegrante(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, map[string]any{"ok": "jugador quitado del equipo"})
+}
+
+// DELETE /api/equipos/{id} — el dueño borra el equipo entero.
+// Las tablas que cuelgan de EQUIPO (USUARIO_EQUIPO, EQUIPO_PARTIDO,
+// INVITACION_EQUIPO y LINK_INVITACION) tienen ON DELETE CASCADE, así
+// que con una sola sentencia queda todo limpio: integrantes, solicitudes
+// e invitaciones pendientes, links y las inscripciones del equipo a
+// partidos. No hay que borrar nada a mano ni tocar la base.
+func (s *Server) eliminarEquipo(w http.ResponseWriter, r *http.Request) {
+	claims := auth.ConClaims(r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de equipo inválido.")
+		return
+	}
+	if !s.soyDueno(id, claims.Sub) {
+		Error(w, http.StatusForbidden, "Solo el dueño del equipo puede eliminarlo.")
+		return
+	}
+
+	res, err := s.DB.Exec("DELETE FROM EQUIPO WHERE id_equipo = ?", id)
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if filas, _ := res.RowsAffected(); filas == 0 {
+		Error(w, http.StatusNotFound, "No encontramos ese equipo.")
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"ok": "equipo eliminado"})
 }

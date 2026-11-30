@@ -189,9 +189,9 @@
             <div class="row row--2">
 
               <div class="field" id="field-jugadores">
-                <span class="field__label" id="lbl-jugadores">Jugadores que buscás</span>
+                <span class="field__label" id="lbl-jugadores">Jugadores en total</span>
                 <div class="stepper" role="group" aria-labelledby="lbl-jugadores">
-                  <span class="stepper__hint" title="Sin contarte a vos, hasta completar la modalidad">Sin contarte a vos</span>
+                  <span class="stepper__hint" title="Sin contarte a vos. Podés sumar suplentes o refuerzos.">Sin contarte a vos</span>
                   <button class="stepper__btn" type="button" id="jug-menos" aria-label="Quitar un jugador">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>
                   </button>
@@ -200,6 +200,7 @@
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
                   </button>
                 </div>
+                <p class="field__hint" id="hint-jugadores" hidden></p>
                 <p class="field__error" id="error-jugadores" role="alert"></p>
               </div>
 
@@ -230,6 +231,17 @@
                 (vos, como organizador, no ocupás cupo).
               </p>
               <div class="chips" id="chips-equipo"></div>
+
+              <!-- Quiénes del equipo van al partido -->
+              <div class="equipo-lista" id="equipo-integrantes" hidden>
+                <div class="equipo-lista__head">
+                  <span class="field__label" id="lbl-integrantes">¿Quiénes van?</span>
+                  <span class="equipo-lista__resumen" id="equipo-van" aria-live="polite"></span>
+                </div>
+                <ul class="equipo-lista__items" id="lista-integrantes-partido"
+                    aria-labelledby="lbl-integrantes"></ul>
+              </div>
+
               <p class="field__error" id="error-equipo" role="alert"></p>
             </fieldset>
 

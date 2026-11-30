@@ -110,14 +110,42 @@ const Auth = {
     return Store.get("sesion");
   },
 
-  // Para pantallas privadas: si no hay sesión, vuelve al login
+  // Para pantallas privadas: si no hay sesión, vuelve al login.
+  // El localStorage es solo una copia: la sesión real vive en la
+  // cookie httpOnly. Si acá no hay nada pero la cookie sigue viva
+  // (p. ej. se entró por un link de invitación en el mismo navegador),
+  // preguntamos al backend antes de mandar a nadie al login.
   requerir() {
     const sesion = this.sesion();
     if (!sesion) {
-      window.location.replace(APP.rutas.login);
+      this._rescatar();
       return null;
     }
     return sesion;
+  },
+
+  _rescatando: false,
+
+  // Reconstruye la sesión del localStorage a partir de la cookie.
+  // Si el backend la reconoce, recarga la pantalla; si no, al login.
+  async _rescatar() {
+    if (this._rescatando) return;
+    this._rescatando = true;
+    let guardada = false;
+    try {
+      const r = await fetch("/api/auth/me", { credentials: "same-origin" });
+      if (r.ok) {
+        const u = await r.json();
+        guardada = Store.set("sesion", {
+          id: u.id,
+          email: u.email,
+          nombre: u.nombre || "",
+          apellido: u.apellido || ""
+        });
+      }
+    } catch { /* sin backend: cae al login */ }
+    if (guardada) window.location.reload();
+    else window.location.replace(APP.rutas.login);
   },
 
   async cerrar() {
@@ -146,6 +174,20 @@ const Auth = {
         telefono: u.telefono || "",
         promedio: u.promedio || 0
       };
+    } catch {
+      return null;
+    }
+  },
+
+  // Igual que usuario(), pero SIN depender del localStorage: le
+  // pregunta directo a la cookie del backend. Sirve en pantallas
+  // públicas (como el link de invitación) donde puede haber sesión
+  // abierta sin que el navegador haya guardado la ficha todavía.
+  async verificar() {
+    try {
+      const u = await API.get("/api/auth/me");
+      Store.set("sesion", { ...(this.sesion() || {}), ...u });
+      return u;
     } catch {
       return null;
     }

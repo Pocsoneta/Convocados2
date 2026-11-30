@@ -324,6 +324,7 @@
     $("lista-enviadas").replaceChildren();
     $("bloque-enviadas").hidden = true;
     $("bloque-link").hidden = true;
+    $("bloque-eliminar").hidden = true;
     $("link-activo").hidden = true;
     $("btn-generar-link").hidden = true;
     $("link-url").value = "";
@@ -398,6 +399,8 @@
         : "Integrantes del equipo.";
       // Invitar, invitaciones enviadas y link: solo del dueño.
       $("bloque-sumar").hidden = !eq.puedeAdministrar;
+      // Eliminar el equipo: también solo del dueño.
+      $("bloque-eliminar").hidden = !eq.puedeAdministrar;
       pintarIntegrantes();
       pintarEnviadas();
       pintarLink();
@@ -622,6 +625,29 @@
     }
   }
 
+  /* ---------- Eliminar el equipo (solo el dueño) ---------- */
+  $("btn-eliminar-equipo").addEventListener("click", async () => {
+    const eq = estado.equipo;
+    if (!eq) return;
+    if (!window.confirm(
+      `¿Eliminar el equipo "${eq.nombre}"? Se borran sus integrantes, ` +
+      "invitaciones y links. No se puede deshacer.")) return;
+
+    errorGeneral("error-equipo", "");
+    const btn = $("btn-eliminar-equipo");
+    btn.disabled = true;
+    try {
+      await API.del(`/api/equipos/${eq.id}`);
+      cerrarModal();
+      await cargarMios();
+      avisoExito(`Eliminaste el equipo ${eq.nombre}.`);
+    } catch (err) {
+      errorGeneral("error-equipo", err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   /* ---------- Cierre de la ventana ---------- */
   modal.addEventListener("click", (e) => {
     if (e.target.closest("[data-cerrar]")) cerrarModal();
@@ -657,4 +683,12 @@
 
   cargarMios();
   cargarInvitaciones();
+
+  // Si venimos de un link de invitación habiéndonos unido con la cuenta,
+  // la pantalla de invitación redirige acá con ?unido=<equipo>. Avisamos.
+  const unido = new URLSearchParams(location.search).get("unido");
+  if (unido) {
+    avisoExito(`Te sumaste al equipo ${unido}.`);
+    history.replaceState(null, "", location.pathname);
+  }
 })();

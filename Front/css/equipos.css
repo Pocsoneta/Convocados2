@@ -580,6 +580,22 @@ body.modal-abierto { overflow: hidden; }
   color: var(--error);
 }
 
+/* Eliminar equipo (zona de peligro, solo el dueño) */
+.sumar--peligro {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--card-border);
+}
+.resultado__btn--peligro {
+  background: transparent;
+  border: 1px solid var(--error);
+  color: var(--error);
+}
+.resultado__btn--peligro:hover {
+  background: var(--error);
+  color: #fff;
+}
+
 /* ---------- Tablet / mobile ---------- */
 @media (max-width: 1180px) {
   .eq__grid { grid-template-columns: 1fr; }

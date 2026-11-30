@@ -298,8 +298,60 @@
   border: 1px solid var(--line-2);
   border-radius: 14px;
   background: var(--well);
+  flex-wrap: wrap;
 }
 .confirmado .persona { flex: 1; }
+.confirmado__acciones { display: flex; gap: 8px; }
+
+/* ---------- Quiénes van de un equipo ---------- */
+.equipo-van {
+  flex-basis: 100%;
+  margin-top: 4px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .02);
+}
+.equipo-van__head {
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--neon);
+}
+.equipo-van__items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.equipo-van__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.equipo-van__item:hover { background: var(--well); }
+.equipo-van__item input { accent-color: var(--neon); width: 16px; height: 16px; }
+.equipo-van__nombre { font-size: 13.5px; }
+.equipo-van__tag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.equipo-van__pie {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.equipo-van__cargando {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
 
 /* ---------- Lugares por cubrir ---------- */
 .faltan {

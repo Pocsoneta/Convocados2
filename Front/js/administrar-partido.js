@@ -40,7 +40,10 @@
     equipos: [],
     esOrganizador: false,
     equipoOrganizador: null,
-    linkInvitacion: null
+    linkInvitacion: null,
+    // Panel "Quiénes van" del equipo abierto (id) y sus datos.
+    vanEquipo: null,
+    vanDatos: null
   };
 
   const el = {
@@ -217,6 +220,12 @@
     // Equipos inscriptos: ocupan un cupo por integrante
     for (const eq of equipos) {
       const li = nodo("li", "confirmado");
+
+      const verVan = nodo("button", "btn btn--ghost", "Quiénes van");
+      verVan.type = "button";
+      verVan.dataset.accion = "van-equipo";
+      verVan.dataset.id = eq.id;
+
       const quitar = nodo("button", "btn btn--quit", "Quitar");
       quitar.type = "button";
       quitar.dataset.accion = "quitar-equipo";
@@ -226,11 +235,94 @@
       quien.appendChild(nodo("span", "persona__extra",
         `${eq.integrantes} ${eq.integrantes === 1 ? "integrante" : "integrantes"}`));
 
-      li.append(quien, quitar);
+      const acciones = nodo("div", "confirmado__acciones");
+      acciones.append(verVan, quitar);
+      li.append(quien, acciones);
+
+      // Panel de integrantes: quiénes van y quiénes no.
+      if (estado.vanEquipo === eq.id) {
+        li.appendChild(estado.vanDatos
+          ? pnlVan(eq.id, estado.vanDatos)
+          : nodo("p", "equipo-van__cargando", "Cargando integrantes…"));
+      }
+
       items.push(li);
     }
 
     el.confirmados.replaceChildren(...items);
+  }
+
+  /* ---------- Quiénes van de un equipo ---------- */
+  function pnlVan(equipoId, datos) {
+    const yo = (Auth.sesion() || {}).id;
+
+    const caja = nodo("div", "equipo-van");
+    caja.appendChild(nodo("p", "equipo-van__head", `Van ${datos.van} de ${datos.total}`));
+
+    const ul = nodo("ul", "equipo-van__items");
+    for (const p of datos.integrantes) {
+      const item = nodo("li", "equipo-van__item");
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.className = "equipo-van__chk";
+      chk.checked = p.va;
+      chk.dataset.id = p.id;
+      // El organizador siempre juega: no se lo puede destildar.
+      chk.disabled = p.id === yo;
+      item.append(chk, nodo("span", "equipo-van__nombre", `${p.nombre} ${p.apellido}`.trim()));
+      if (p.esDueno) item.appendChild(nodo("span", "equipo-van__tag", "Dueño"));
+      ul.appendChild(item);
+    }
+    caja.appendChild(ul);
+
+    const pie = nodo("div", "equipo-van__pie");
+    const guardar = nodo("button", "btn btn--accept", "Guardar");
+    guardar.type = "button";
+    guardar.dataset.accion = "guardar-van";
+    guardar.dataset.id = equipoId;
+    const cerrar = nodo("button", "btn btn--reject", "Cerrar");
+    cerrar.type = "button";
+    cerrar.dataset.accion = "cerrar-van";
+    cerrar.dataset.id = equipoId;
+    pie.append(guardar, cerrar);
+    caja.appendChild(pie);
+    return caja;
+  }
+
+  async function verVan(id) {
+    if (estado.vanEquipo === id) {
+      estado.vanEquipo = null;
+      estado.vanDatos = null;
+      renderConfirmados();
+      return;
+    }
+    estado.vanEquipo = id;
+    estado.vanDatos = null;
+    renderConfirmados();
+    try {
+      estado.vanDatos = await API.get(`/api/partidos/${ID}/equipos/${id}/asistentes`);
+    } catch (err) {
+      window.alert(err.message);
+      estado.vanEquipo = null;
+    }
+    renderConfirmados();
+  }
+
+  function cerrarVan() {
+    estado.vanEquipo = null;
+    estado.vanDatos = null;
+    renderConfirmados();
+  }
+
+  function guardarVan(id) {
+    const chks = [...el.confirmados.querySelectorAll(".equipo-van__chk")];
+    const noVan = chks.filter((c) => !c.checked).map((c) => Number(c.dataset.id));
+    return accion(() => API.put(`/api/partidos/${ID}/equipos/${id}/asistentes`, { noVan }))
+      .then(() => {
+        estado.vanEquipo = null;
+        estado.vanDatos = null;
+        renderConfirmados();
+      });
   }
 
   // Cuántos lugares faltan por cubrir
@@ -470,7 +562,10 @@
         aceptar, rechazar, quitar,
         "aceptar-equipo": aceptarEquipo,
         "rechazar-equipo": rechazarEquipo,
-        "quitar-equipo": quitarEquipo
+        "quitar-equipo": quitarEquipo,
+        "van-equipo": verVan,
+        "guardar-van": guardarVan,
+        "cerrar-van": cerrarVan
       };
       acciones[boton.dataset.accion]?.(id);
       return;

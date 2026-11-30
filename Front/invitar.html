@@ -74,6 +74,9 @@
             </span>
           </div>
 
+          <!-- Error compartido por los dos modos (con y sin sesión) -->
+          <p class="form__error" id="error-general" role="alert"></p>
+
           <!-- Con sesión: me sumo con mi cuenta -->
           <form class="form" id="form-sesion" novalidate hidden>
             <p class="invitar__cuenta" id="sesion-nombre"></p>
@@ -103,8 +106,6 @@
               <p class="field__error" id="error-apellido" role="alert"></p>
             </div>
 
-            <p class="form__error" id="error-general" role="alert"></p>
-
             <button class="btn btn--primary btn--block" type="submit" id="btn-unirse">
               <span class="btn__label">Unirme al equipo</span>
             </button>
@@ -114,20 +115,21 @@
               <a href="login.html">¿Ya tenés cuenta?</a>
             </p>
           </form>
+        </div>
 
-          <!-- Listo -->
-          <div class="invitar__estado" id="estado-ok" hidden>
-            <span class="invitar__estado-icono invitar__estado-icono--ok" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m5 12.5 4.5 4.5L19 7.5"/>
-              </svg>
-            </span>
-            <h2 class="invitar__title invitar__title--ok">¡Ya sos parte del equipo!</h2>
-            <p class="invitar__lead" id="ok-texto"></p>
-            <div class="invitar__acciones">
-              <a class="btn btn--primary" id="ok-primario" href="equipos.html">Ver mis equipos</a>
-              <a class="btn btn--ghost" href="buscar.html">Buscar partidos</a>
-            </div>
+        <!-- Listo (hermano de #estado-equipo: si estuviera adentro,
+             mostrar() lo escondería junto con el panel del equipo) -->
+        <div class="invitar__estado" id="estado-ok" hidden>
+          <span class="invitar__estado-icono invitar__estado-icono--ok" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m5 12.5 4.5 4.5L19 7.5"/>
+            </svg>
+          </span>
+          <h2 class="invitar__title invitar__title--ok">¡Ya sos parte del equipo!</h2>
+          <p class="invitar__lead" id="ok-texto"></p>
+          <div class="invitar__acciones">
+            <a class="btn btn--primary" id="ok-primario" href="equipos.html">Ver mis equipos</a>
+            <a class="btn btn--ghost" href="buscar.html">Buscar partidos</a>
           </div>
         </div>
 

@@ -73,6 +73,8 @@ func (s *Server) Router() http.Handler {
 	protegido.HandleFunc("POST /api/partidos/{id}/equipos", s.sumarEquipo)
 	protegido.HandleFunc("DELETE /api/partidos/{id}/equipos/{equipo}", s.bajarEquipo)
 	protegido.HandleFunc("POST /api/partidos/{id}/equipos/{equipo}/aceptar", s.aceptarEquipo)
+	protegido.HandleFunc("PUT /api/partidos/{id}/equipos/{equipo}/asistentes", s.editarAsistentesEquipo)
+	protegido.HandleFunc("GET /api/partidos/{id}/equipos/{equipo}/asistentes", s.verAsistentesEquipo)
 
 	protegido.HandleFunc("GET /api/partidos/{id}/administracion", s.administrarPartido)
 	protegido.HandleFunc("POST /api/partidos/{id}/solicitudes/{usuario}/aceptar", s.aceptarSolicitud)
@@ -95,6 +97,7 @@ func (s *Server) Router() http.Handler {
 	protegido.HandleFunc("GET /api/equipos/mis-equipos", s.misEquipos)
 	protegido.HandleFunc("POST /api/equipos", s.crearEquipo)
 	protegido.HandleFunc("GET /api/equipos/{id}", s.detalleEquipo)
+	protegido.HandleFunc("DELETE /api/equipos/{id}", s.eliminarEquipo)
 	protegido.HandleFunc("POST /api/equipos/{id}/integrantes", s.sumarIntegrante)
 	protegido.HandleFunc("DELETE /api/equipos/{id}/integrantes/{usuario}", s.quitarIntegrante)
 	protegido.HandleFunc("GET /api/equipos/{id}/invitaciones", s.invitacionesEquipo)

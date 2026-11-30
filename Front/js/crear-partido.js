@@ -12,7 +12,7 @@
 
   const $ = (id) => document.getElementById(id);
 
-  const MAX_JUGADORES_GENERAL = 21;
+  const MAX_JUGADORES_GENERAL = 40;
 
   // jugadoresTotales: todos los jugadores de la modalidad, organizador incluido.
   // Sin equipo armado, el organizador busca a todos los demás.
@@ -71,11 +71,27 @@
      ======================================================= */
   let misEquipos = [];
 
+  // Integrantes del equipo elegido y quiénes NO van al partido (sus ids).
+  // El organizador siempre va: no se puede destildar.
+  let equipoMiembros = [];
+  let noVan = new Set();
+
   const equipoElegido = () => {
     const marcado = form.querySelector('input[name="equipo"]:checked');
     if (!marcado || !marcado.value) return null;
     return misEquipos.find((eq) => String(eq.id) === marcado.value) || null;
   };
+
+  const yoId = () => (Auth.sesion() || {}).id;
+
+  // Cuántos del equipo van al partido (incluye al organizador).
+  const vanAlPartido = () =>
+    equipoMiembros.length
+      ? equipoMiembros.filter((p) => !noVan.has(p.id)).length
+      : Math.max(0, (equipoElegido() || {}).integrantes || 0);
+
+  // Cuántos cupos ocupa el equipo sin contarte a vos.
+  const cuposDelEquipo = () => Math.max(0, vanAlPartido() - 1);
 
   function pintarEquipos() {
     const cont = $("chips-equipo");
@@ -109,11 +125,19 @@
     const hint = document.querySelector("#field-equipo .field__hint");
     if (hint) {
       hint.innerHTML = misEquipos.length
-        ? "Si elegís un equipo, queda inscripto en el partido y ocupa un cupo por cada integrante " +
-          "(vos, como organizador, no ocupás cupo)."
+        ? "Si elegís un equipo, queda inscripto en el partido y podés elegir quiénes van " +
+          "(los que no van no ocupan cupo). Vos, como organizador, no ocupás cupo."
         : 'Todavía no tenés equipos. <a class="link-green" href="equipos.html">Creá uno</a> ' +
           "y volvé a publicar tu partido.";
     }
+
+    // Arranca en "Sin equipo": la lista de integrantes queda oculta.
+    equipoMiembros = [];
+    noVan = new Set();
+    const bloque = $("equipo-integrantes");
+    if (bloque) bloque.hidden = true;
+    const lista = $("lista-integrantes-partido");
+    if (lista) lista.replaceChildren();
   }
 
   async function cargarEquipos() {
@@ -125,6 +149,92 @@
     pintarEquipos();
     renderResumen();
   }
+
+  /* ---------- Quiénes del equipo van al partido ---------- */
+  function pintarVan() {
+    const el = $("equipo-van");
+    if (!el) return;
+    const total = equipoMiembros.length;
+    el.textContent = total ? `Van ${vanAlPartido()} de ${total}` : "";
+  }
+
+  function pintarIntegrantesPartido() {
+    const lista = $("lista-integrantes-partido");
+    lista.replaceChildren();
+    const yo = yoId();
+
+    for (const p of equipoMiembros) {
+      const li = document.createElement("li");
+      li.className = "equipo-lista__item";
+
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = !noVan.has(p.id);
+      // Vos organizás: siempre jugás, no te podés destildar.
+      chk.disabled = p.id === yo;
+      chk.addEventListener("change", () => {
+        if (chk.checked) noVan.delete(p.id);
+        else noVan.add(p.id);
+        pintarVan();
+        renderResumen();
+      });
+
+      const nombre = document.createElement("span");
+      nombre.className = "equipo-lista__nombre";
+      nombre.textContent = `${p.nombre} ${p.apellido}`.trim();
+
+      li.append(chk, nombre);
+      if (p.id === yo) {
+        li.classList.add("es-yo");
+        const tag = document.createElement("span");
+        tag.className = "equipo-lista__tag";
+        tag.textContent = "Vos";
+        li.appendChild(tag);
+      } else if (p.esDueno) {
+        const tag = document.createElement("span");
+        tag.className = "equipo-lista__tag";
+        tag.textContent = "Dueño";
+        li.appendChild(tag);
+      }
+      lista.appendChild(li);
+    }
+    pintarVan();
+  }
+
+  // Cuando cambia el equipo elegido, traigo sus integrantes y muestro la lista.
+  async function cargarIntegrantesEquipo() {
+    const bloque = $("equipo-integrantes");
+    const lista = $("lista-integrantes-partido");
+    const eq = equipoElegido();
+
+    if (!eq || !eq.id) {
+      equipoMiembros = [];
+      noVan = new Set();
+      bloque.hidden = true;
+      lista.replaceChildren();
+      renderResumen();
+      return;
+    }
+
+    bloque.hidden = false;
+    lista.replaceChildren();
+    try {
+      const det = await API.get(`/api/equipos/${eq.id}`);
+      // Si mientras cargaba se cambió de equipo, descarto esta respuesta.
+      if (String((equipoElegido() || {}).id) !== String(eq.id)) return;
+      equipoMiembros = det.integrantes || [];
+    } catch {
+      equipoMiembros = [];
+    }
+    noVan = new Set();
+    pintarIntegrantesPartido();
+    renderResumen();
+  }
+
+  $("chips-equipo").addEventListener("change", () => {
+    setError("equipo", "");
+    cargarIntegrantesEquipo();
+  });
 
   /* ---------- Opciones de hora (cada 30 minutos) ---------- */
   for (let h = 6; h <= 23; h++) {
@@ -166,14 +276,33 @@
 
   /* ---------- Jugadores faltantes ---------- */
   const modalidadActual = () => form.elements["modalidad"].value;
-  // Lo máximo que se puede buscar: la modalidad menos el organizador
-  const tope = () => (MODALIDADES[modalidadActual()]?.jugadoresTotales - 1) || MAX_JUGADORES_GENERAL;
+  // La modalidad NO limita la cantidad: somos un partido que puede
+  // llevar suplentes o completar con refuerzos. El tope es el general
+  // (el mismo que acepta el backend).
+  const tope = () => MAX_JUGADORES_GENERAL;
+  // Valor de arranque sugerido por la modalidad: todos los jugadores
+  // de la cancha, sin contar al organizador. Solo es un default: se
+  // puede subir o bajar.
+  const sugerido = () => {
+    const total = MODALIDADES[modalidadActual()]?.jugadoresTotales || 0;
+    return Math.min(Math.max(total - 1, 1), tope());
+  };
 
   function pintarJugadores() {
     jugadores = Math.min(Math.max(jugadores, 1), tope());
     el.jugadores.textContent = jugadores;
     el.menos.disabled = jugadores <= 1;
     el.mas.disabled = jugadores >= tope();
+
+    // Si se pasa del total de la cancha, esos son suplentes. Lo avisamos.
+    const suplentes = jugadores - sugerido();
+    const hint = $("hint-jugadores");
+    if (hint) {
+      hint.textContent = suplentes > 0
+        ? `Incluye ${suplentes} suplente${suplentes === 1 ? "" : "s"}.`
+        : "";
+      hint.hidden = suplentes <= 0;
+    }
   }
 
   el.menos.addEventListener("click", () => { jugadores -= 1; pintarJugadores(); renderResumen(); });
@@ -955,12 +1084,15 @@
     pDireccion.textContent = direccion;
     pDireccion.hidden = !direccion;
 
-    $("prev-jugadores").textContent = `Buscás ${v.jugadores} jugador${v.jugadores === 1 ? "" : "es"}`;
+    const suplentes = v.jugadores - sugerido();
+    $("prev-jugadores").textContent =
+      `Buscás ${v.jugadores} jugador${v.jugadores === 1 ? "" : "es"}` +
+      (suplentes > 0 ? ` · ${suplentes} suplente${suplentes === 1 ? "" : "s"}` : "");
 
     const pEquipo = $("prev-equipo");
     if (v.equipo && v.equipo.id) {
-      const n = v.equipo.integrantes;
-      pEquipo.textContent = `Con ${v.equipo.nombre} · ${n} ${n === 1 ? "integrante" : "integrantes"}`;
+      const total = equipoMiembros.length || v.equipo.integrantes;
+      pEquipo.textContent = `Con ${v.equipo.nombre} · van ${vanAlPartido()} de ${total}`;
       pEquipo.hidden = false;
     } else {
       pEquipo.hidden = true;
@@ -1009,7 +1141,9 @@
     marcar("hora", msg, el.hora);
 
     marcar("jugadores",
-      v.jugadores >= 1 && v.jugadores <= tope() ? "" : `Tienen que ser entre 1 y ${tope()} jugadores.`,
+      v.jugadores >= 1 && v.jugadores <= tope()
+        ? ""
+        : `Tienen que ser entre 1 y ${tope()} jugadores.`,
       el.mas);
 
     marcar("precio", v.precio !== null && v.precio > 0 ? "" : "Ingresá el precio de la cancha.", el.precio);
@@ -1025,15 +1159,12 @@
     }
     marcar("ubicacion", msg, el.ubicacion);
 
-    // El equipo tiene que entrar en el cupo que estás publicando
-    // (ocupa un lugar por integrante; el organizador no cuenta).
+    // Los que van del equipo tienen que entrar en el cupo que publicás
+    // (un lugar por integrante que asiste; el organizador no cuenta).
     msg = "";
-    if (v.equipo && v.equipo.id) {
-      const ocupan = Math.max(0, v.equipo.integrantes - 1);
-      if (ocupan > v.jugadores) {
-        msg = `Tu equipo ocupa ${ocupan} cupos y solo buscás ${v.jugadores}. ` +
-              "Subí los jugadores que buscás o elegí otro equipo.";
-      }
+    if (v.equipo && v.equipo.id && cuposDelEquipo() > v.jugadores) {
+      msg = `Van ${vanAlPartido()} de tu equipo (${cuposDelEquipo()} sin contarte) y solo buscás ` +
+            `${v.jugadores}. Subí los jugadores que buscás o destildá a alguien.`;
     }
     marcar("equipo", msg, document.querySelector("#chips-equipo .chip__input"));
 
@@ -1067,7 +1198,7 @@
   form.addEventListener("change", (e) => {
     if (e.target.name === "modalidad") {
       setError("modalidad", "");
-      jugadores = tope(); // arranca buscando a todos los demás jugadores
+      jugadores = sugerido(); // arranca buscando a todos los demás jugadores
       pintarJugadores();
     }
     if (e.target.id === "fecha") setError("hora", "");
@@ -1093,8 +1224,10 @@
       descripcion: datos.detalle,
       costoTotal: datos.precio,
       modalidad: modalidad.nombre,
-      // Equipo elegido (si lo hay): queda inscripto en el partido
-      idEquipo: datos.equipo && datos.equipo.id ? datos.equipo.id : 0
+      // Equipo elegido (si lo hay): queda inscripto en el partido.
+      // noVan: los integrantes que no van (no ocupan cupo).
+      idEquipo: datos.equipo && datos.equipo.id ? datos.equipo.id : 0,
+      noVan: datos.equipo && datos.equipo.id ? [...noVan] : []
     };
 
     // Cancha ya existente (elegida del buscador o de los puntos del mapa):

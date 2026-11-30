@@ -14,7 +14,11 @@
   const $ = (id) => document.getElementById(id);
 
   const token = new URLSearchParams(location.search).get("token");
-  const sesion = Auth.sesion();
+
+  // La sesión se resuelve contra el backend (cookie httpOnly), no
+  // contra el localStorage: puede haber sesión abierta y la ficha
+  // todavía no guardada en el navegador.
+  let sesion = null;
 
   const estados = {
     cargando: $("estado-cargando"),
@@ -52,6 +56,9 @@
 
     mostrar("cargando");
     try {
+      // ¿Sesión abierta? Lo preguntamos al backend por la cookie.
+      sesion = await Auth.verificar();
+
       const eq = await API.get(`/api/invitacion/${encodeURIComponent(token)}`);
       $("equipo-nombre").textContent = eq.equipo;
       $("equipo-meta").textContent =
@@ -77,29 +84,27 @@
   }
 
   /* ---------- Éxito ---------- */
-  function listo({ mensaje, conSesion }) {
-    $("ok-texto").textContent = mensaje;
-    const primario = $("ok-primario");
+  function listo({ equipo, conSesion }) {
+    // Con sesión: derecho al apartado de Equipo, ya con la cuenta.
     if (conSesion) {
-      primario.href = APP.rutas.equipos;
-      primario.textContent = "Ver mis equipos";
-      document.querySelector("#estado-ok .btn--ghost").href = APP.rutas.buscar;
-      document.querySelector("#estado-ok .btn--ghost").textContent = "Buscar partidos";
-    } else {
-      primario.href = APP.rutas.registro;
-      primario.textContent = "Crear mi cuenta";
-      document.querySelector("#estado-ok .btn--ghost").href = APP.rutas.login;
-      document.querySelector("#estado-ok .btn--ghost").textContent = "Iniciar sesión";
+      window.location.replace(
+        `${APP.rutas.equipos}?unido=${encodeURIComponent(equipo)}`);
+      return;
     }
+    // Sin cuenta (invitado): panel de éxito con CTA para crear cuenta o entrar.
+    $("ok-texto").textContent = `Ya formas parte de ${equipo}.`;
+    const primario = $("ok-primario");
+    primario.href = APP.rutas.registro;
+    primario.textContent = "Crear mi cuenta";
+    const ghost = document.querySelector("#estado-ok .btn--ghost");
+    ghost.href = APP.rutas.login;
+    ghost.textContent = "Iniciar sesión";
     mostrar("ok");
   }
 
   async function unirse(cuerpo) {
     const res = await API.post(`/api/invitacion/${encodeURIComponent(token)}`, cuerpo);
-    listo({
-      mensaje: `Ya formas parte de ${res.equipo}.`,
-      conSesion: Boolean(sesion)
-    });
+    listo({ equipo: res.equipo, conSesion: Boolean(sesion) });
   }
 
   /* ---------- Con sesión: una sola acción ---------- */

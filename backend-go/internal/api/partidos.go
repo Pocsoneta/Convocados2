@@ -57,9 +57,11 @@ var colsPartido = `SELECT
 // (de jugadores o de equipos) no ocupan lugar hasta que el organizador
 // las acepta.
 //
-// Un equipo ocupa tantos cupos como integrantes tenga, con dos excepciones:
+// Un equipo ocupa tantos cupos como integrantes tenga, con tres excepciones:
 //   - el organizador del partido no ocupa cupo (él es quien busca jugadores);
-//   - quien ya está confirmado de forma individual no cuenta dos veces.
+//   - quien ya está confirmado de forma individual no cuenta dos veces;
+//   - quien el equipo marcó como que no va (USUARIO_PARTIDO.estado =
+//     'NoJuega') tampoco ocupa cupo.
 //
 // Los dos parámetros que recibe son el id del partido y su organizador.
 func sqlInscriptos(idPartido, idCreador string) string {
@@ -72,7 +74,7 @@ func sqlInscriptos(idPartido, idCreador string) string {
 		       AND NOT EXISTS (SELECT 1 FROM USUARIO_PARTIDO up2
 		              WHERE up2.id_partido = ep.id_partido
 		                AND up2.id_usuario = ue.id_usuario
-		                AND up2.estado = 'Confirmado'
+		                AND up2.estado IN ('Confirmado', 'NoJuega')
 		                AND up2.fecha_baja IS NULL)))
 		  FROM EQUIPO_PARTIDO ep
 		 WHERE ep.id_partido = ` + idPartido + ` AND ep.fecha_baja IS NULL
@@ -90,9 +92,10 @@ type rower interface {
 }
 
 // cuposQueOcupaEquipo dice cuántos lugares ocupa un equipo en un partido:
-// sus integrantes, sin contar al organizador del partido ni a los que ya
-// están confirmados de forma individual. Tiene que dar lo mismo que la
-// parte de equipo de sqlInscriptos.
+// sus integrantes, sin contar al organizador del partido, a los que ya
+// están confirmados de forma individual ni a los que el equipo marcó como
+// que no van ('NoJuega'). Tiene que dar lo mismo que la parte de equipo
+// de sqlInscriptos.
 func cuposQueOcupaEquipo(q rower, idPartido, idEquipo, idCreador int64) (int, error) {
 	var n int
 	err := q.QueryRow(`
@@ -101,7 +104,7 @@ func cuposQueOcupaEquipo(q rower, idPartido, idEquipo, idCreador int64) (int, er
 		   AND ue.id_usuario <> ?
 		   AND NOT EXISTS (SELECT 1 FROM USUARIO_PARTIDO up
 		          WHERE up.id_partido = ? AND up.id_usuario = ue.id_usuario
-		            AND up.estado = 'Confirmado' AND up.fecha_baja IS NULL)`,
+		            AND up.estado IN ('Confirmado', 'NoJuega') AND up.fecha_baja IS NULL)`,
 		idEquipo, idCreador, idPartido).Scan(&n)
 	return n, err
 }
@@ -599,6 +602,9 @@ type partidoReq struct {
 	// IDEquipo es opcional: el equipo con el que se publica el partido.
 	// Se inscribe en EQUIPO_PARTIDO como confirmado.
 	IDEquipo int64 `json:"idEquipo"`
+	// NoVan son los integrantes de ese equipo que NO juegan este partido
+	// (los que el organizador destildó). No ocupan cupo.
+	NoVan []int64 `json:"noVan"`
 }
 
 // POST /api/partidos
@@ -682,9 +688,11 @@ func (s *Server) crearPartido(w http.ResponseWriter, r *http.Request) {
 		costo = *req.CostoTotal
 	}
 
-	// Equipo elegido: tiene que ser tuyo y tener que entrar en el cupo
-	// (ocupa un lugar por integrante, sin contar al organizador).
+	// Equipo elegido: tiene que ser tuyo y los que van tienen que entrar
+	// en el cupo (un lugar por integrante que asiste; el organizador no
+	// cuenta). "NoVan" son los integrantes que no juegan este partido.
 	var ocupanEquipo int
+	var noVan []int64
 	if req.IDEquipo != 0 {
 		var miembro int
 		if err := s.DB.QueryRow("SELECT COUNT(*) FROM USUARIO_EQUIPO WHERE id_equipo = ? AND id_usuario = ?",
@@ -696,15 +704,37 @@ func (s *Server) crearPartido(w http.ResponseWriter, r *http.Request) {
 			Error(w, http.StatusForbidden, "Ese equipo no es tuyo.")
 			return
 		}
+
+		var totalEquipo int
 		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM USUARIO_EQUIPO
 		                          WHERE id_equipo = ? AND id_usuario <> ?`,
-			req.IDEquipo, claims.Sub).Scan(&ocupanEquipo); err != nil {
+			req.IDEquipo, claims.Sub).Scan(&totalEquipo); err != nil {
 			respondeErrJSON(w, err)
 			return
 		}
+
+		// Cada "no va" tiene que ser integrante del equipo. El organizador
+		// del partido siempre juega: no se lo puede destildar.
+		for _, u := range req.NoVan {
+			if u == claims.Sub {
+				continue
+			}
+			var esMiembro int
+			if err := s.DB.QueryRow(
+				"SELECT COUNT(*) FROM USUARIO_EQUIPO WHERE id_equipo = ? AND id_usuario = ?",
+				req.IDEquipo, u).Scan(&esMiembro); err != nil {
+				respondeErrJSON(w, err)
+				return
+			}
+			if esMiembro == 1 {
+				noVan = append(noVan, u)
+			}
+		}
+
+		ocupanEquipo = totalEquipo - len(noVan)
 		if ocupanEquipo > req.CupoTotal {
 			Error(w, http.StatusBadRequest,
-				"Tu equipo ya supera los jugadores que buscás: subí el cupo o elegí otro equipo.")
+				"Los integrantes de tu equipo que van superan el cupo: subí los jugadores que buscás o destildá a alguien.")
 			return
 		}
 	}
@@ -735,6 +765,16 @@ func (s *Server) crearPartido(w http.ResponseWriter, r *http.Request) {
 		                       VALUES (?, ?, 'Confirmado')`, id, req.IDEquipo); err != nil {
 			respondeErrJSON(w, err)
 			return
+		}
+		// Los integrantes que no van quedan marcados para que no ocupen cupo.
+		for _, u := range noVan {
+			if _, err := tx.Exec(`INSERT INTO USUARIO_PARTIDO (id_partido, id_usuario, estado)
+			                       VALUES (?, ?, 'NoJuega')
+			                       ON DUPLICATE KEY UPDATE estado = 'NoJuega', fecha_baja = NULL`,
+				id, u); err != nil {
+				respondeErrJSON(w, err)
+				return
+			}
 		}
 	}
 
@@ -859,6 +899,8 @@ func (s *Server) desinscribirse(w http.ResponseWriter, r *http.Request) {
 
 type equipoPartidoReq struct {
 	IDEquipo int64 `json:"idEquipo"`
+	// NoVan: integrantes del equipo que no juegan (opcional).
+	NoVan []int64 `json:"noVan"`
 }
 
 // POST /api/partidos/{id}/equipos
@@ -948,6 +990,28 @@ func (s *Server) sumarEquipo(w http.ResponseWriter, r *http.Request) {
 	                       VALUES (?, ?, 'Pendiente')`, id, req.IDEquipo); err != nil {
 		respondeErrJSON(w, err)
 		return
+	}
+	// Quiénes no van (si el equipo ya lo sabe al anotarse).
+	for _, u := range req.NoVan {
+		if u == aIDCreador(creador) {
+			continue
+		}
+		var esMiembro int
+		if err := tx.QueryRow("SELECT COUNT(*) FROM USUARIO_EQUIPO WHERE id_equipo = ? AND id_usuario = ?",
+			req.IDEquipo, u).Scan(&esMiembro); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
+		if esMiembro == 0 {
+			continue
+		}
+		if _, err := tx.Exec(`INSERT INTO USUARIO_PARTIDO (id_partido, id_usuario, estado)
+		                       VALUES (?, ?, 'NoJuega')
+		                       ON DUPLICATE KEY UPDATE estado = 'NoJuega', fecha_baja = NULL`,
+			id, u); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		respondeErrJSON(w, err)
@@ -1055,4 +1119,221 @@ func (s *Server) aceptarEquipo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, map[string]any{"ok": "equipo aceptado"})
+}
+
+type asistentesReq struct {
+	NoVan []int64 `json:"noVan"`
+}
+
+// GET /api/partidos/{id}/equipos/{equipo}/asistentes — los integrantes
+// del equipo con quiénes van, para que el organizador o el dueño del
+// equipo ajusten la lista.
+func (s *Server) verAsistentesEquipo(w http.ResponseWriter, r *http.Request) {
+	claims := auth.ConClaims(r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de partido inválido.")
+		return
+	}
+	equipo, err := strconv.ParseInt(r.PathValue("equipo"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de equipo inválido.")
+		return
+	}
+
+	var conf int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM EQUIPO_PARTIDO
+	                          WHERE id_partido = ? AND id_equipo = ?
+	                            AND estado = 'Confirmado' AND fecha_baja IS NULL`,
+		id, equipo).Scan(&conf); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if conf == 0 {
+		Error(w, http.StatusConflict, "Ese equipo no está confirmado en este partido.")
+		return
+	}
+
+	var organizador int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM PARTIDO WHERE id_partido = ? AND id_usuario_creador = ?",
+		id, claims.Sub).Scan(&organizador); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if organizador == 0 && !s.soyDueno(equipo, claims.Sub) {
+		Error(w, http.StatusForbidden,
+			"Solo el dueño del equipo o el organizador del partido pueden ver la lista.")
+		return
+	}
+
+	filas, err := s.DB.Query(`
+		SELECT u.id_usuario, u.nombre, u.apellido, COALESCE(u.foto, ''), u.es_invitado, ue.rol,
+		       COALESCE((SELECT up.estado FROM USUARIO_PARTIDO up
+		                  WHERE up.id_partido = ? AND up.id_usuario = u.id_usuario
+		                    AND up.fecha_baja IS NULL), '')
+		  FROM USUARIO_EQUIPO ue
+		  JOIN USUARIO u ON u.id_usuario = ue.id_usuario
+		 WHERE ue.id_equipo = ?
+		 ORDER BY CASE WHEN ue.rol = ? THEN 0 ELSE 1 END, u.nombre`, id, equipo, rolDueno)
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	defer filas.Close()
+
+	lista := []map[string]any{}
+	van := 0
+	for filas.Next() {
+		var idU int64
+		var nombre, apellido, foto, rol, estado string
+		var esInvitado int
+		if err := filas.Scan(&idU, &nombre, &apellido, &foto, &esInvitado, &rol, &estado); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
+		va := estado != "NoJuega"
+		if va {
+			van++
+		}
+		lista = append(lista, map[string]any{
+			"id": idU, "nombre": capitalizar(nombre), "apellido": capitalizar(apellido),
+			"foto": foto, "esInvitado": esInvitado > 0, "esDueno": rol == rolDueno, "va": va,
+		})
+	}
+	JSON(w, http.StatusOK, map[string]any{
+		"equipo": equipo, "integrantes": lista, "van": van, "total": len(lista),
+	})
+}
+
+// PUT /api/partidos/{id}/equipos/{equipo}/asistentes — marca qué
+// integrantes del equipo van al partido (los que no, no ocupan cupo).
+// Lo puede hacer el dueño del equipo o el organizador del partido.
+func (s *Server) editarAsistentesEquipo(w http.ResponseWriter, r *http.Request) {
+	claims := auth.ConClaims(r)
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de partido inválido.")
+		return
+	}
+	equipo, err := strconv.ParseInt(r.PathValue("equipo"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "Identificador de equipo inválido.")
+		return
+	}
+	var req asistentesReq
+	if err := decodificar(w, r, &req); err != nil {
+		Error(w, http.StatusBadRequest, "Revisá los datos enviados.")
+		return
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	defer tx.Rollback()
+
+	var cupo int
+	var creador sql.NullInt64
+	err = tx.QueryRow("SELECT cupo_total, id_usuario_creador FROM PARTIDO WHERE id_partido = ? FOR UPDATE",
+		id).Scan(&cupo, &creador)
+	if err == sql.ErrNoRows {
+		Error(w, http.StatusNotFound, "No encontramos ese partido.")
+		return
+	}
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+
+	// El equipo tiene que estar confirmado en el partido.
+	var conf int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM EQUIPO_PARTIDO
+	                        WHERE id_partido = ? AND id_equipo = ?
+	                          AND estado = 'Confirmado' AND fecha_baja IS NULL`,
+		id, equipo).Scan(&conf); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	if conf == 0 {
+		Error(w, http.StatusConflict, "Ese equipo no está confirmado en este partido.")
+		return
+	}
+
+	// Autorizado: el dueño del equipo o el organizador del partido.
+	esOrganizador := creador.Valid && creador.Int64 == claims.Sub
+	if !s.soyDueno(equipo, claims.Sub) && !esOrganizador {
+		Error(w, http.StatusForbidden,
+			"Solo el dueño del equipo o el organizador del partido pueden cambiar quiénes van.")
+		return
+	}
+
+	idCreador := aIDCreador(creador)
+	// Cada "no va" tiene que ser integrante del equipo. El organizador
+	// del partido siempre juega.
+	var noVan []int64
+	for _, u := range req.NoVan {
+		if u == idCreador {
+			continue
+		}
+		var n int
+		if err := tx.QueryRow("SELECT COUNT(*) FROM USUARIO_EQUIPO WHERE id_equipo = ? AND id_usuario = ?",
+			equipo, u).Scan(&n); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
+		if n == 1 {
+			noVan = append(noVan, u)
+		}
+	}
+
+	// No me puedo pasar del cupo: lo que ocupan los demás + los que van.
+	var ocupados int
+	if err := tx.QueryRow(sqlOcupados, id, creador, id).Scan(&ocupados); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	actuales, err := cuposQueOcupaEquipo(tx, id, equipo, idCreador)
+	if err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	otros := ocupados - actuales
+
+	var totalEquipo int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM USUARIO_EQUIPO WHERE id_equipo = ? AND id_usuario <> ?",
+		equipo, idCreador).Scan(&totalEquipo); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	van := totalEquipo - len(noVan)
+	if otros+van > cupo {
+		Error(w, http.StatusConflict,
+			"Con esos cambios el partido se pasa del cupo: subí los jugadores o dejá a más gente.")
+		return
+	}
+
+	// Reemplazo la marca anterior del equipo por la nueva.
+	if _, err := tx.Exec(`DELETE FROM USUARIO_PARTIDO
+	                       WHERE id_partido = ? AND estado = 'NoJuega'
+	                         AND id_usuario IN (SELECT id_usuario FROM USUARIO_EQUIPO WHERE id_equipo = ?)`,
+		id, equipo); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	for _, u := range noVan {
+		if _, err := tx.Exec(`INSERT INTO USUARIO_PARTIDO (id_partido, id_usuario, estado)
+		                       VALUES (?, ?, 'NoJuega')
+		                       ON DUPLICATE KEY UPDATE estado = 'NoJuega', fecha_baja = NULL`,
+			id, u); err != nil {
+			respondeErrJSON(w, err)
+			return
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		respondeErrJSON(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"ok": "lista actualizada", "van": van})
 }
