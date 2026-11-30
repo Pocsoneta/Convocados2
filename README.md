@@ -1,6 +1,6 @@
 # Convocados
 
-Aplicación para armar partidos de fútbol y otros deportes: publicar un partido,
+Aplicación para armar partidos de fútbol: publicar un partido,
 sumarse como jugador o con tu equipo, aceptar solicitudes y chatear con los
 jugadores confirmados.
 
@@ -148,7 +148,6 @@ pantalla de advertencia: hay que hacer clic en **Visit Site**.
   individualmente (el sistema responde con un mensaje claro), y el organizador
   puede aceptar su solicitud individual pendiente sin que cuente otro cupo.
 - Las solicitudes de equipos pendientes no ocupan cupo hasta ser aceptadas.
-
 **Otros**
 - `router.go`: rutas nuevas (públicas y protegidas).
 - `config/config.go`: variable `PUBLIC_URL`.
